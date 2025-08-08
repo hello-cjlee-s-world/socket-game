@@ -1,0 +1,79 @@
+<!doctype html>
+<html>
+<head>
+    <meta charset="utf-8" />
+    <title>Eat The Land</title>
+    <script src="https://cdn.jsdelivr.net/npm/sockjs-client@1/dist/sockjs.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/stompjs@2.3.3/lib/stomp.min.js"></script>
+    <style>
+        canvas { border:1px solid #333; image-rendering: pixelated; }
+    </style>
+</head>
+<body>
+<h3>Eat The Land</h3>
+<canvas id="game" width="800" height="600"></canvas>
+<script>
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+
+  const TILE_SIZE = 20; // 캔버스와 서버 맵 비율을 맞춰야 함 (width=40,height=30)
+
+  const colors = ["#d32f2f","#1976d2","#2e7d32","#f9a825","#6a1b9a","#ff5722","#9e9e9e"];
+
+  const socket = new SockJS('/ws-game');
+  const client = Stomp.over(socket);
+  client.debug = () => {};
+
+  let myId = null;
+
+  client.connect({}, function(frame) {
+    console.log('connected');
+    // 구독
+    client.subscribe('/topic/state', function(message) {
+      const state = JSON.parse(message.body);
+      drawState(state);
+    });
+    // 간단히 join: 서버가 임의 id를 생성하므로 클라이언트는 움직일때마다 id를 같이 보내도록 수정 필요
+    // 여기서는 client에서 임의 id를 만들어 서버로 보냄
+    myId = Math.random().toString(36).substr(2,9);
+    client.send('/app/join', {}, JSON.stringify({}));
+  });
+
+  function drawState(state) {
+    console.log('drawState',state)
+    const w = state.width;
+    const h = state.height;
+    // 배경 칠하기
+    ctx.clearRect(0,0,canvas.width,canvas.height);
+    // 타일 그리기
+    for (let y=0;y<h;y++){
+      for (let x=0;x<w;x++){
+        const t = state.tiles[y][x];
+        if (t >= 0) ctx.fillStyle = colors[t % colors.length];
+        else ctx.fillStyle = '#ffffff';
+        ctx.fillRect(x*TILE_SIZE, y*TILE_SIZE, TILE_SIZE, TILE_SIZE);
+      }
+    }
+    // 플레이어 그리기 (윤곽)
+    (state.players||[]).forEach(p => {
+      ctx.strokeStyle = '#000';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(p.x*TILE_SIZE+2, p.y*TILE_SIZE+2, TILE_SIZE-4, TILE_SIZE-4);
+    });
+  }
+
+  // 키 입력을 받아 서버로 보냄 (단순한 dx/dy)
+  document.addEventListener('keydown', (e) => {
+    console.log('keydown',e)
+    let dx=0, dy=0;
+    if (e.key === 'ArrowUp' || e.key === 'w') dy = -1;
+    if (e.key === 'ArrowDown' || e.key === 's') dy = 1;
+    if (e.key === 'ArrowLeft' || e.key === 'a') dx = -1;
+    if (e.key === 'ArrowRight' || e.key === 'd') dx = 1;
+    if (dx===0 && dy===0) return;
+    const action = { playerId: myId, dx: dx, dy: dy };
+    client.send('/app/move', {}, JSON.stringify(action));
+  });
+</script>
+</body>
+</html>
